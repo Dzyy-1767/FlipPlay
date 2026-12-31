@@ -18,6 +18,7 @@ class JwtAuthTest extends TestCase
             'email' => 'alya@flipplay.id',
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
+            'role' => 'creator',
         ]);
 
         $response->assertCreated()
@@ -32,6 +33,10 @@ class JwtAuthTest extends TestCase
             ->assertJsonPath('user.email', 'alya@flipplay.id');
 
         $this->assertDatabaseHas('users', ['email' => 'alya@flipplay.id']);
+        $this->assertDatabaseHas('users', [
+            'email' => 'alya@flipplay.id',
+            'role' => 'user',
+        ]);
     }
 
     public function test_user_can_login_access_me_refresh_and_logout(): void
@@ -70,10 +75,18 @@ class JwtAuthTest extends TestCase
         $this->assertNotSame($token, $newToken);
 
         // Logout
+        $this->app['auth']->forgetGuards();
+        $this->app['tymon.jwt']->unsetToken();
         $logout = $this->withHeader('Authorization', 'Bearer '.$newToken)
             ->postJson('/api/auth/logout');
 
         $logout->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->app['tymon.jwt']->unsetToken();
+        $this->withHeader('Authorization', 'Bearer '.$newToken)
+            ->getJson('/api/auth/me')
+            ->assertUnauthorized();
     }
 
     public function test_protected_endpoint_rejects_unauthenticated_request(): void

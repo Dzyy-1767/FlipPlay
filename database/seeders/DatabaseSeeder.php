@@ -28,11 +28,22 @@ class DatabaseSeeder extends Seeder
             ['email' => 'kurator@flipplay.id'],
             [
                 'name' => 'Raka Pratama',
+                'role' => 'creator',
                 'password' => Hash::make('password123'),
                 'bio' => 'Kurator anime cyberpunk & drama melankolis di FlipPlay.',
                 'avatar_path' => $avatarPath,
                 'avatar_original_name' => 'raka-avatar.png',
                 'avatar_size' => strlen($avatarBytes),
+            ]
+        );
+
+        User::updateOrCreate(
+            ['email' => 'user@flipplay.id'],
+            [
+                'name' => 'FlipPlay User',
+                'role' => 'user',
+                'password' => Hash::make('password123'),
+                'bio' => 'Pengguna komunitas FlipPlay.',
             ]
         );
 

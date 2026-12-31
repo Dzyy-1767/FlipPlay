@@ -72,6 +72,7 @@ class FileUploadAndStorageTest extends TestCase
         Storage::fake('public');
         Storage::fake('local');
         [$user, $token] = $this->authenticateUser();
+        $user->forceFill(['role' => 'creator'])->save();
 
         $poster = UploadedFile::fake()->image('poster.png', 600, 800);
         $guide = UploadedFile::fake()->createWithContent('episode-guide.txt', "Episode 1\nEpisode 2\n");
@@ -96,6 +97,38 @@ class FileUploadAndStorageTest extends TestCase
         $storyId = $create->json('data.id');
         $posterPath = $create->json('data.poster_path');
         $attachmentPath = $create->json('data.attachment_path');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->post('/api/stories', [
+                'title' => 'Cyber Shibuya',
+                'type' => 'Anime',
+                'aura' => 'high-energy',
+                'episodes' => 12,
+                'score' => 9.2,
+                'synopsis' => 'Kisah hacker muda di Shibuya masa depan yang mengungkap konspirasi jaringan.',
+                'poster' => UploadedFile::fake()->image('duplicate.png'),
+            ], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['title']);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/collection/'.$storyId)
+            ->assertCreated()
+            ->assertJsonPath('data.id', $storyId);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/collection/'.$storyId)
+            ->assertStatus(409);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/collection')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.title', 'Cyber Shibuya');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->deleteJson('/api/collection/'.$storyId)
+            ->assertOk();
 
         Storage::disk('public')->assertExists($posterPath);
         Storage::disk('local')->assertExists($attachmentPath);
@@ -127,7 +160,8 @@ class FileUploadAndStorageTest extends TestCase
     public function test_story_upload_rejects_invalid_file_types(): void
     {
         Storage::fake('public');
-        [, $token] = $this->authenticateUser();
+        [$user, $token] = $this->authenticateUser();
+        $user->forceFill(['role' => 'creator'])->save();
 
         $invalidPoster = UploadedFile::fake()->create('malware.exe', 100);
 

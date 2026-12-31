@@ -2,6 +2,9 @@ const TVMAZE_SEARCH_URL = "https://api.tvmaze.com/search/shows?q="
 const JIKAN_SEARCH_URL = "https://api.jikan.moe/v4/anime?q="
 const JIKAN_TOP_URL = "https://api.jikan.moe/v4/top/anime"
 const TOKEN_STORAGE_KEY = "flipplay_jwt_token"
+const ROLE_STORAGE_KEY = "flipplay_user_role"
+const AUTH_NOTICE_KEY = "flipplay_auth_notice"
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "")
 
 const state = {
   sourceTab: "community", // 'community' | 'live'
@@ -12,9 +15,11 @@ const state = {
   loading: true,
   error: "",
   token: localStorage.getItem(TOKEN_STORAGE_KEY) || "",
+  role: localStorage.getItem(ROLE_STORAGE_KEY) || "",
   user: null,
   tokenMeta: null,
   storageSummary: null,
+  communityError: "",
 }
 
 // DOM Elements
@@ -36,10 +41,13 @@ const registerForm = document.querySelector("#register-form")
 const navGuestActions = document.querySelector("#nav-guest-actions")
 const navUserActions = document.querySelector("#nav-user-actions")
 const navUserName = document.querySelector("#nav-user-name")
+const navUserRole = document.querySelector("#nav-user-role")
 const navUserAvatar = document.querySelector("#nav-user-avatar")
 const navUserInitials = document.querySelector("#nav-user-initials")
 const mobileAuthBtn = document.querySelector("#mobile-auth-btn")
+const mobileLogoutBtn = document.querySelector("#mobile-logout-btn")
 const studioGuestPanel = document.querySelector("#studio-guest-panel")
+const studioUserPanel = document.querySelector("#studio-user-panel")
 const studioAuthPanel = document.querySelector("#studio-auth-panel")
 
 // Story Upload Form DOM
@@ -52,6 +60,7 @@ const storyPosterInput = document.querySelector("#story-poster")
 const posterPreviewWrap = document.querySelector("#poster-preview-wrap")
 const posterPreviewImg = document.querySelector("#poster-preview-img")
 const posterPreviewName = document.querySelector("#poster-preview-name")
+const storyFormErrors = document.querySelector("#story-form-errors")
 
 // Profile & JWT DOM
 const profileForm = document.querySelector("#profile-form")
@@ -112,6 +121,26 @@ const showToast = (message, type = "success") => {
   }, 3600)
 }
 
+const apiUrl = (path) => `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`
+const apiAssetUrl = (path = "") => (/^https?:\/\//i.test(path) ? path : apiUrl(path))
+
+const handleExpiredSession = () => {
+  setToken("")
+  state.user = null
+  state.role = ""
+  state.tokenMeta = null
+  sessionStorage.setItem(AUTH_NOTICE_KEY, "Sesi berakhir atau token tidak valid. Silakan login kembali.")
+  renderAuthUI()
+
+  if (window.location.pathname !== "/login") {
+    const intendedPath = window.location.pathname === "/creator-studio" ? "/creator-studio" : "/"
+    redirectToLogin("Sesi berakhir atau token tidak valid. Silakan login kembali.", intendedPath, "session-expired")
+  } else {
+    authError.textContent = sessionStorage.getItem(AUTH_NOTICE_KEY)
+    authError.classList.remove("hidden")
+  }
+}
+
 const apiFetch = async (url, options = {}) => {
   const headers = new Headers(options.headers || {})
   headers.set("Accept", "application/json")
@@ -122,11 +151,14 @@ const apiFetch = async (url, options = {}) => {
     headers.set("Content-Type", "application/json")
   }
 
-  const response = await fetch(url, { ...options, headers })
+  const response = await fetch(apiUrl(url), { ...options, headers })
   const isJson = response.headers.get("content-type")?.includes("application/json")
   const payload = isJson ? await response.json() : null
 
   if (!response.ok) {
+    if (response.status === 401 && state.token && !url.endsWith("/api/auth/logout")) {
+      handleExpiredSession()
+    }
     const firstValidationError = payload?.errors
       ? Object.values(payload.errors).flat()[0]
       : null
@@ -167,7 +199,19 @@ const setToken = (token) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, state.token)
   } else {
     localStorage.removeItem(TOKEN_STORAGE_KEY)
+    localStorage.removeItem(ROLE_STORAGE_KEY)
   }
+}
+
+const setRole = (role) => {
+  state.role = role || ""
+  if (state.role) localStorage.setItem(ROLE_STORAGE_KEY, state.role)
+  else localStorage.removeItem(ROLE_STORAGE_KEY)
+}
+
+const redirectToLogin = (message, intendedPath = "/creator-studio", reason = "auth-required") => {
+  sessionStorage.setItem(AUTH_NOTICE_KEY, message)
+  window.location.replace(`/login?redirect=${encodeURIComponent(intendedPath)}&reason=${reason}`)
 }
 
 const openAuthModal = (tab = "login") => {
@@ -185,7 +229,7 @@ const closeAuthModal = () => {
 
 const switchAuthTab = (tab) => {
   const isLogin = tab === "login"
-  authModalTitle.textContent = isLogin ? "Masuk ke FlipPlay" : "Daftar Kurator FlipPlay"
+  authModalTitle.textContent = isLogin ? "Masuk ke FlipPlay" : "Daftar Akun FlipPlay"
   loginForm.classList.toggle("hidden", !isLogin)
   registerForm.classList.toggle("hidden", isLogin)
   authError.classList.add("hidden")
@@ -201,16 +245,22 @@ const switchAuthTab = (tab) => {
 
 const renderAuthUI = () => {
   const loggedIn = Boolean(state.user && state.token)
+  const isCreator = loggedIn && state.user.role === "creator"
 
   navGuestActions.classList.toggle("hidden", loggedIn)
+  navGuestActions.classList.toggle("flex", !loggedIn)
   navUserActions.classList.toggle("hidden", !loggedIn)
   navUserActions.classList.toggle("flex", loggedIn)
   studioGuestPanel.classList.toggle("hidden", loggedIn)
-  studioAuthPanel.classList.toggle("hidden", !loggedIn)
+  studioUserPanel.classList.toggle("hidden", !loggedIn || isCreator)
+  studioAuthPanel.classList.toggle("hidden", !isCreator)
+  document.querySelectorAll("[data-creator-nav]").forEach((link) => link.classList.toggle("hidden", !isCreator))
 
   if (mobileAuthBtn) {
-    mobileAuthBtn.textContent = loggedIn ? `Studio (${state.user.name})` : "Masuk / Daftar JWT"
+    mobileAuthBtn.textContent = loggedIn ? `Akun (${state.user.name})` : "Masuk / Daftar JWT"
+    mobileAuthBtn.classList.toggle("hidden", loggedIn)
   }
+  mobileLogoutBtn?.classList.toggle("hidden", !loggedIn)
 
   if (!loggedIn) {
     renderCatalog()
@@ -219,6 +269,7 @@ const renderAuthUI = () => {
 
   const user = state.user
   navUserName.textContent = user.name
+  navUserRole.textContent = user.role === "creator" ? "CREATOR · JWT Aktif" : "USER · JWT Aktif"
   navUserInitials.textContent = getInitials(user.name)
   profileNameInput.value = user.name || ""
   profileBioInput.value = user.bio || ""
@@ -226,7 +277,7 @@ const renderAuthUI = () => {
   profileAvatarFallback.textContent = getInitials(user.name)
 
   if (user.avatar_url) {
-    const cacheBusted = `${user.avatar_url}?t=${Date.now()}`
+    const cacheBusted = `${apiAssetUrl(user.avatar_url)}?t=${Date.now()}`
     navUserAvatar.src = cacheBusted
     navUserAvatar.classList.remove("hidden")
     navUserInitials.classList.add("hidden")
@@ -261,7 +312,11 @@ const renderAuthUI = () => {
 }
 
 const loadStorageSummary = async () => {
-  if (!state.token) return
+  if (!state.token || state.user?.role !== "creator") return
+  storageFileList.innerHTML = `
+    <div class="col-span-full animate-pulse rounded-xl border border-white/10 p-5 text-center text-xs text-white/45">
+      Memuat ringkasan file...
+    </div>`
   try {
     const res = await apiFetch("/api/storage/summary")
     state.storageSummary = res
@@ -285,7 +340,7 @@ const loadStorageSummary = async () => {
           ? "bg-[#c8ff3d]/15 text-[#c8ff3d]"
           : "bg-white/10 text-white/80"
         const actionBtn = isPublic
-          ? `<a href="${escapeHtml(file.url)}" target="_blank" rel="noreferrer" class="text-[11px] font-semibold text-[#c8ff3d] hover:underline">Buka URL ↗</a>`
+          ? `<a href="${escapeHtml(apiAssetUrl(file.url))}" target="_blank" rel="noreferrer" class="text-[11px] font-semibold text-[#c8ff3d] hover:underline">Buka URL ↗</a>`
           : `<button type="button" data-download-story="${file.story_id}" data-download-name="${escapeHtml(file.original_name)}" class="text-[11px] font-semibold text-[#c8ff3d] hover:underline">Unduh (JWT) ↓</button>`
 
         return `
@@ -305,30 +360,36 @@ const loadStorageSummary = async () => {
           </div>`
       })
       .join("")
-  } catch {
-    // Abaikan jika sesi baru saja expired
+  } catch (err) {
+    if (err.status !== 401) showToast(err.message || "Gagal memuat ringkasan storage.", "error")
   }
 }
 
 const syncSession = async () => {
   if (!state.token) {
+    setRole("")
     state.user = null
     state.tokenMeta = null
     renderAuthUI()
-    return
+    return false
   }
 
   try {
     const res = await apiFetch("/api/auth/me")
     state.user = res.user
+    setRole(res.user.role)
     state.tokenMeta = res.token_meta
     renderAuthUI()
-    await loadStorageSummary()
-  } catch {
+    if (res.user.role === "creator") await loadStorageSummary()
+    return true
+  } catch (err) {
     setToken("")
     state.user = null
+    state.role = ""
     state.tokenMeta = null
     renderAuthUI()
+    if (err.status !== 401) showToast(err.message || "Gagal memeriksa sesi login.", "error")
+    return false
   }
 }
 
@@ -369,13 +430,14 @@ const skeletonTemplate = () =>
 
 const communityCardTemplate = (story, index) => {
   const genres = Array.isArray(story.genres) ? story.genres.join(" · ") : "Curated"
-  const isOwner = state.user && Number(state.user.id) === Number(story.user_id)
+  const isOwner =
+    state.user?.role === "creator" && Number(state.user.id) === Number(story.user_id)
   const curatorName = story.user?.name || "Kurator FlipPlay"
 
   return `
     <article class="reveal-item media-card group flex min-w-0 flex-col" data-scroll-reveal>
       <div class="relative aspect-[3/4] overflow-hidden rounded-[1.5rem] border border-white/10 bg-white/5">
-        <img src="${escapeHtml(story.poster_url)}" alt="Poster ${escapeHtml(story.title)}" loading="lazy"
+        <img src="${escapeHtml(apiAssetUrl(story.poster_url))}" alt="Poster ${escapeHtml(story.title)}" loading="lazy"
           class="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
         <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/15"></div>
         <div class="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-1 font-mono text-[10px] text-[#c8ff3d] backdrop-blur">
@@ -496,7 +558,7 @@ const renderHeroMarquee = () => {
   if (!heroMarqueeTrack) return
   const communityPosters = state.communityStories.map((s) => ({
     title: s.title,
-    img: s.poster_url,
+    img: apiAssetUrl(s.poster_url),
     score: Number(s.score || 8.5).toFixed(1),
   }))
   const livePosters = state.liveAnime
@@ -534,7 +596,9 @@ const renderCatalog = () => {
   if (state.loading) {
     resultCount.textContent = "Memuat sinyal katalog..."
     dataSource.textContent = ""
-    catalogStatus.innerHTML = ""
+    catalogStatus.innerHTML = state.communityError
+      ? `<div class="mb-7 rounded-[1.5rem] border border-[#ff7455]/35 bg-[#ff7455]/10 px-5 py-4 text-sm text-[#ffb4a2]" role="alert">${escapeHtml(state.communityError)}</div>`
+      : ""
     animeGrid.innerHTML = skeletonTemplate()
     return
   }
@@ -564,14 +628,18 @@ const renderCatalog = () => {
 
 // Data Loading
 const loadCommunityStories = async () => {
+  state.loading = true
+  if (state.sourceTab === "community") renderCatalog()
   try {
     const res = await apiFetch("/api/stories")
     state.communityStories = res.data || []
-  } catch {
+    state.communityError = ""
+  } catch (err) {
     state.communityStories = []
+    state.communityError = err.message || "Gagal memuat konten FlipPlay."
   } finally {
+    state.loading = false
     if (state.sourceTab === "community") {
-      state.loading = false
       renderCatalog()
     } else {
       renderHeroMarquee()
@@ -648,6 +716,9 @@ const loadLiveAnime = async (searchQuery = "") => {
 // Story Form Edit Reset
 const resetStoryForm = () => {
   storyUploadForm.reset()
+  clearFieldErrors(storyUploadForm)
+  storyFormErrors.classList.add("hidden")
+  storyFormErrors.textContent = ""
   storyEditId.value = ""
   storyFormHeading.textContent = "Unggah Cerita & Poster Baru"
   storySubmitBtn.textContent = "Unggah ke Storage ↗"
@@ -655,6 +726,52 @@ const resetStoryForm = () => {
   storyPosterInput.required = true
   posterPreviewWrap.classList.add("hidden")
   posterPreviewWrap.classList.remove("flex")
+}
+
+const clearFieldErrors = (form) => {
+  form.querySelectorAll("[data-field-error]").forEach((message) => message.remove())
+  form.querySelectorAll("[data-field-error-input]").forEach((input) => {
+    input.classList.remove("border-[#ff7455]")
+    delete input.dataset.fieldErrorInput
+  })
+}
+
+const renderFieldErrors = (form, errors = {}) => {
+  clearFieldErrors(form)
+  Object.entries(errors).forEach(([field, messages]) => {
+    const input = form.elements.namedItem(field)
+    if (!(input instanceof HTMLElement)) return
+    input.classList.add("border-[#ff7455]")
+    input.dataset.fieldErrorInput = "true"
+    const wrapper = input.closest("label") || input.parentElement
+    const message = document.createElement("p")
+    message.dataset.fieldError = "true"
+    message.className = "mt-1.5 text-xs leading-5 text-[#ff927a]"
+    message.textContent = Array.isArray(messages) ? messages.join(" ") : String(messages)
+    wrapper?.append(message)
+  })
+}
+
+const setButtonBusy = (button, busy, loadingLabel = "Memproses...") => {
+  if (!button) return
+  if (busy) {
+    button.dataset.idleLabel = button.textContent.trim()
+    button.dataset.loadingLabel = loadingLabel
+    button.disabled = true
+    button.textContent = loadingLabel
+  } else {
+    button.disabled = false
+    if (button.textContent === button.dataset.loadingLabel && button.dataset.idleLabel) {
+      button.textContent = button.dataset.idleLabel
+    }
+    delete button.dataset.idleLabel
+    delete button.dataset.loadingLabel
+  }
+}
+
+const validationMessage = (err) => {
+  const messages = err.payload?.errors ? Object.values(err.payload.errors).flat() : []
+  return messages.length ? messages.join(" ") : err.message
 }
 
 // Event Listeners
@@ -679,20 +796,42 @@ document.querySelectorAll(".auth-tab").forEach((btn) => {
 
 const handleLoginSubmit = async (email, password) => {
   authError.classList.add("hidden")
+  const submitButton = loginForm.querySelector('button[type="submit"]')
+  setButtonBusy(submitButton, true, "Memeriksa akun...")
   try {
     const res = await apiFetch("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     })
     setToken(res.access_token)
+    setRole(res.user.role)
     state.user = res.user
+    await syncSession()
+    const params = new URLSearchParams(window.location.search)
+    const redirect = params.get("redirect")
+    if (redirect === "/creator-studio" && res.user.role !== "creator") {
+      authError.textContent = "Akun ini memiliki role user. Creator Studio hanya tersedia untuk creator."
+      authError.classList.remove("hidden")
+      showToast("Role user tidak memiliki akses ke Creator Studio.", "error")
+      return
+    }
+    sessionStorage.removeItem(AUTH_NOTICE_KEY)
+    if (redirect?.startsWith("/") && !redirect.startsWith("//")) {
+      window.location.assign(redirect)
+      return
+    }
+    if (window.location.pathname === "/register") {
+      window.location.assign("/")
+      return
+    }
     closeAuthModal()
     showToast(`Selamat datang, ${res.user.name}! Token JWT aktif.`)
-    await syncSession()
   } catch (err) {
-    authError.textContent = err.message
+    authError.textContent = validationMessage(err)
     authError.classList.remove("hidden")
-    showToast(err.message, "error")
+    showToast(validationMessage(err), "error")
+  } finally {
+    setButtonBusy(submitButton, false)
   }
 }
 
@@ -709,6 +848,8 @@ document.querySelector("#quick-demo-login")?.addEventListener("click", async () 
 registerForm.addEventListener("submit", async (e) => {
   e.preventDefault()
   authError.classList.add("hidden")
+  const submitButton = registerForm.querySelector('button[type="submit"]')
+  setButtonBusy(submitButton, true, "Membuat akun...")
   const formData = new FormData(registerForm)
   try {
     const res = await apiFetch("/api/auth/register", {
@@ -721,44 +862,60 @@ registerForm.addEventListener("submit", async (e) => {
       }),
     })
     setToken(res.access_token)
+    setRole(res.user.role)
     state.user = res.user
     registerForm.reset()
     closeAuthModal()
-    showToast("Akun berhasil dibuat dan JWT telah diterbitkan!")
     await syncSession()
+    showToast("Akun berhasil dibuat dengan role user dan JWT telah diterbitkan!")
+    if (window.location.pathname === "/register") window.location.assign("/")
   } catch (err) {
-    authError.textContent = err.message
+    authError.textContent = validationMessage(err)
     authError.classList.remove("hidden")
+  } finally {
+    setButtonBusy(submitButton, false)
   }
 })
 
-const performLogout = async () => {
+const performLogout = async ({ notify = true } = {}) => {
   try {
     if (state.token) {
       await apiFetch("/api/auth/logout", { method: "POST" })
+    } else {
+      throw new Error("Token sesi tidak tersedia.")
     }
-  } catch {
-    // Tetap bersihkan token lokal
+  } catch (err) {
+    if (err.status !== 401 && notify) showToast("Sesi lokal dihapus, tetapi server tidak mengonfirmasi logout.", "error")
   }
   setToken("")
+  setRole("")
   state.user = null
   state.tokenMeta = null
   resetStoryForm()
   renderAuthUI()
-  showToast("Berhasil logout. Token JWT telah dinonaktifkan.")
+  if (notify) showToast("Berhasil logout. Token JWT telah dinonaktifkan.")
 }
 
 document.querySelector("#nav-logout-btn")?.addEventListener("click", performLogout)
+mobileLogoutBtn?.addEventListener("click", async () => {
+  await performLogout()
+  closeMenu()
+})
 document.querySelector("#jwt-logout-btn")?.addEventListener("click", performLogout)
 
 document.querySelector("#jwt-refresh-btn")?.addEventListener("click", async () => {
+  const button = document.querySelector("#jwt-refresh-btn")
+  setButtonBusy(button, true, "Refresh...")
   try {
     const res = await apiFetch("/api/auth/refresh", { method: "POST" })
     setToken(res.access_token)
+    setRole(state.user?.role || state.role)
     await syncSession()
     showToast("Token JWT berhasil di-refresh!")
   } catch (err) {
     showToast(err.message, "error")
+  } finally {
+    setButtonBusy(button, false)
   }
 })
 
@@ -787,6 +944,8 @@ profileAvatarInput?.addEventListener("change", () => {
 
 profileForm?.addEventListener("submit", async (e) => {
   e.preventDefault()
+  const submitButton = profileForm.querySelector('button[type="submit"]')
+  setButtonBusy(submitButton, true, "Menyimpan profil...")
   const formData = new FormData(profileForm)
   try {
     const res = await apiFetch("/api/profile", {
@@ -801,10 +960,13 @@ profileForm?.addEventListener("submit", async (e) => {
     showToast(res.message)
   } catch (err) {
     showToast(err.message, "error")
+  } finally {
+    setButtonBusy(submitButton, false)
   }
 })
 
 deleteAvatarBtn?.addEventListener("click", async () => {
+  setButtonBusy(deleteAvatarBtn, true, "Menghapus...")
   try {
     const res = await apiFetch("/api/profile/avatar", { method: "DELETE" })
     state.user = res.user
@@ -813,6 +975,8 @@ deleteAvatarBtn?.addEventListener("click", async () => {
     showToast(res.message)
   } catch (err) {
     showToast(err.message, "error")
+  } finally {
+    setButtonBusy(deleteAvatarBtn, false)
   }
 })
 
@@ -837,6 +1001,9 @@ cancelEditBtn?.addEventListener("click", resetStoryForm)
 
 storyUploadForm?.addEventListener("submit", async (e) => {
   e.preventDefault()
+  clearFieldErrors(storyUploadForm)
+  storyFormErrors.classList.add("hidden")
+  storyFormErrors.textContent = ""
   const editId = storyEditId.value
   const formData = new FormData(storyUploadForm)
 
@@ -849,7 +1016,7 @@ storyUploadForm?.addEventListener("submit", async (e) => {
     formData.delete("attachment")
   }
 
-  storySubmitBtn.disabled = true
+  setButtonBusy(storySubmitBtn, true, editId ? "Menyimpan perubahan..." : "Mengunggah...")
   try {
     const url = editId ? `/api/stories/${editId}` : "/api/stories"
     const res = await apiFetch(url, {
@@ -862,9 +1029,14 @@ storyUploadForm?.addEventListener("submit", async (e) => {
     await loadStorageSummary()
     showToast(res.message)
   } catch (err) {
+    if (err.payload?.errors) {
+      renderFieldErrors(storyUploadForm, err.payload.errors)
+      storyFormErrors.textContent = "Periksa kembali field yang ditandai."
+      storyFormErrors.classList.remove("hidden")
+    }
     showToast(err.message, "error")
   } finally {
-    storySubmitBtn.disabled = false
+    setButtonBusy(storySubmitBtn, false)
   }
 })
 
@@ -924,10 +1096,14 @@ document.addEventListener("click", async (event) => {
     const id = downloadBtn.dataset.downloadStory
     const filename = downloadBtn.dataset.downloadName || `story-${id}-guide.txt`
     try {
-      const response = await fetch(`/api/stories/${id}/attachment`, {
+      const response = await fetch(apiUrl(`/api/stories/${id}/attachment`), {
         headers: { Authorization: `Bearer ${state.token}` },
       })
-      if (!response.ok) throw new Error("Gagal mengunduh lampiran dari Private Storage.")
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null)
+        if (response.status === 401) handleExpiredSession()
+        throw new Error(payload?.message || "Gagal mengunduh lampiran dari Private Storage.")
+      }
       const blob = await response.blob()
       const objectUrl = URL.createObjectURL(blob)
       const anchor = document.createElement("a")
@@ -988,12 +1164,14 @@ document.querySelector("#contact-form")?.addEventListener("submit", async (event
   const form = event.currentTarget
   const statusEl = document.querySelector("#form-status")
   const formData = new FormData(form)
+  const submitButton = form.querySelector('button[type="submit"]')
   const fileInput = form.querySelector('input[name="attachment"]')
   if (!fileInput?.files?.length) {
     formData.delete("attachment")
   }
 
   try {
+    setButtonBusy(submitButton, true, "Mengirim pesan...")
     const res = await apiFetch("/api/contact", {
       method: "POST",
       body: formData,
@@ -1006,6 +1184,8 @@ document.querySelector("#contact-form")?.addEventListener("submit", async (event
     showToast("Pesan kontak berhasil dikirim ke server Laravel.")
   } catch (err) {
     showToast(err.message, "error")
+  } finally {
+    setButtonBusy(submitButton, false)
   }
 })
 
@@ -1052,8 +1232,46 @@ window.addEventListener("scroll", updateScrollProgress, { passive: true })
 updateScrollProgress()
 observeReveals()
 
-// Boot
-storyPosterInput.required = true
-syncSession()
-loadCommunityStories()
-loadLiveAnime()
+const initializeApp = async () => {
+  storyPosterInput.required = true
+  const path = window.location.pathname
+  const params = new URLSearchParams(window.location.search)
+  const sessionValid = await syncSession()
+
+  if (path === "/creator-studio") {
+    if (!sessionValid) {
+      const notice = sessionStorage.getItem(AUTH_NOTICE_KEY)
+      redirectToLogin(
+        notice || "Login diperlukan untuk membuka Creator Studio.",
+        "/creator-studio",
+        notice ? "session-expired" : "auth-required",
+      )
+      return
+    }
+
+    if (state.user?.role !== "creator") {
+      await performLogout({ notify: false })
+      redirectToLogin("Akun dengan role user tidak dapat membuka Creator Studio.", "/creator-studio", "creator-required")
+      return
+    }
+
+    document.querySelector("#studio")?.scrollIntoView()
+  }
+
+  if (path === "/login" || path === "/register") {
+    openAuthModal(path === "/register" ? "register" : "login")
+    const notice = sessionStorage.getItem(AUTH_NOTICE_KEY)
+    if (notice) {
+      authError.textContent = notice
+      authError.classList.remove("hidden")
+      sessionStorage.removeItem(AUTH_NOTICE_KEY)
+    } else if (params.get("reason") === "creator-required") {
+      authError.textContent = "Silakan login menggunakan akun creator."
+      authError.classList.remove("hidden")
+    }
+  }
+
+  await Promise.all([loadCommunityStories(), loadLiveAnime()])
+}
+
+initializeApp()

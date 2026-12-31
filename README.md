@@ -13,6 +13,13 @@ FlipPlay adalah proyek lanjutan platform kurasi anime, drama, manga, dan light n
 - **Autentikasi JWT (`php-open-source-saver/jwt-auth`)**:
   - Registrasi akun baru, login dengan penerbitan *Bearer Token* (HS256), pengecekan profil aktif (`/api/auth/me`), pembaruan token (*refresh*), dan *logout* (invalidasi token).
   - Panel **Sesi Autentikasi JWT** di Studio Kurasi untuk memantau algoritma, masa berlaku token, salin *Bearer Token*, *refresh*, dan *logout*.
+- **Role-Based Access Control (RBAC)**:
+  - Akun baru mendapat role `user` secara default; role tidak diterima dari payload registrasi.
+  - Middleware `role:creator` melindungi seluruh operasi Creator Studio. Akun creator demo dibuat melalui `DatabaseSeeder`.
+- **Frontend terhubung ke API**:
+  - Login/register menyimpan JWT dan role, request API membawa `Authorization: Bearer`, dan logout menghapus sesi lokal serta menonaktifkan token di backend.
+  - Menu dan halaman Creator Studio dijaga berdasarkan role. Token 401 mengarahkan kembali ke login; error 403 dan validasi ditampilkan tanpa membuat halaman crash.
+  - Konten katalog berasal dari API, sementara creator dapat mengunggah, mengubah, dan menghapus cerita dengan file `FormData`.
 - **File Upload & Manajemen Profil**:
   - Unggah, pratinjau langsung, ganti, dan hapus **Foto Profil (Avatar)** pada *public disk*.
   - Unggah **Poster Sampul Cerita** (JPG/PNG/WEBP, maks. 2 MB) dan **Lampiran Panduan/Sinopsis** opsional (PDF/TXT/MD, maks. 4 MB) melalui form `multipart/form-data`.
@@ -67,6 +74,7 @@ Implementasi autentikasi *stateless* menggunakan paket **`php-open-source-saver/
 - **Model `User` (`app/Models/User.php`)**: Mengimplementasikan kontrak `PHPOpenSourceSaver\JWTAuth\Contracts\JWTSubject` melalui metode `getJWTIdentifier()` dan `getJWTCustomClaims()`.
 - **Controller (`app/Http/Controllers/Api/AuthController.php`)**: Menangani seluruh siklus hidup token JWT (registrasi, login, inspeksi sesi aktif, refresh token, dan invalidasi token saat logout).
 - **Proteksi Route & JSON Exception (`routes/api.php`, `bootstrap/app.php`)**: Route sensitif dilindungi middleware `auth:api`. Permintaan tanpa token atau dengan token tidak valid otomatis mengembalikan respons JSON `401 Unauthorized`.
+- **Role-Based Access Control**: Migration menambahkan role `user` sebagai default; `role:creator` membatasi endpoint pengelolaan konten dan unduhan lampiran ke creator yang terautentikasi.
 
 | Method | Endpoint | Middleware | Fungsi |
 | :--- | :--- | :--- | :--- |
@@ -76,7 +84,18 @@ Implementasi autentikasi *stateless* menggunakan paket **`php-open-source-saver/
 | `POST` | `/api/auth/refresh` | `auth:api` | Memperbarui token JWT yang masih aktif |
 | `POST` | `/api/auth/logout` | `auth:api` | Menonaktifkan (*blacklist*) token JWT aktif |
 
-### 2. File Upload
+### 2. Creator Studio & Role-Based Access Control
+
+Endpoint pembuatan, perubahan, penghapusan cerita, dan unduhan lampiran memerlukan JWT valid **dan** role `creator`. Pengguna biasa akan menerima `403 Forbidden`, sedangkan request tanpa token ditolak dengan `401 Unauthorized`. Pendaftaran publik selalu menetapkan role `user`; akun creator demo `kurator@flipplay.id` dibuat oleh `DatabaseSeeder` (password demo: `password123`).
+
+| Method | Endpoint | Middleware | Fungsi |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/stories` | `auth:api`, `role:creator` | Buat cerita dan unggah poster |
+| `POST` / `PUT` / `PATCH` | `/api/stories/{story}` | `auth:api`, `role:creator` | Perbarui cerita dan file |
+| `DELETE` | `/api/stories/{story}` | `auth:api`, `role:creator` | Hapus cerita |
+| `GET` | `/api/stories/{story}/attachment` | `auth:api`, `role:creator` | Unduh lampiran privat |
+
+### 3. File Upload
 
 Seluruh unggahan menggunakan `multipart/form-data` dengan validasi ketat pada sisi server sebelum file disimpan:
 
@@ -90,7 +109,7 @@ Seluruh unggahan menggunakan `multipart/form-data` dengan validasi ketat pada si
   - `app/Http/Controllers/Api/StoryController.php` (Upload poster & lampiran cerita)
   - `app/Http/Controllers/Api/ContactController.php` (Upload lampiran opsional pesan kontak)
 
-### 3. File Storage
+### 4. File Storage
 
 Penyimpanan file dikelola secara terpusat melalui **Laravel Filesystem (`Illuminate\Support\Facades\Storage`)** dengan pemisahan dua *disk* pada `config/filesystems.php`:
 
@@ -110,10 +129,12 @@ Penyimpanan file dikelola secara terpusat melalui **Laravel Filesystem (`Illumin
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/stories` | Public | Daftar cerita komunitas (mendukung `?search=` & `?aura=`) |
 | `GET` | `/api/stories/{story}` | Public | Detail satu cerita |
-| `POST` | `/api/stories` | `auth:api` | Tambah cerita + upload poster (`public`) & lampiran (`local`) |
-| `POST` / `PUT` | `/api/stories/{story}` | `auth:api` | Perbarui cerita & ganti file (khusus pemilik) |
-| `DELETE` | `/api/stories/{story}` | `auth:api` | Hapus cerita & bersihkan file di storage (khusus pemilik) |
-| `GET` | `/api/stories/{story}/attachment` | `auth:api` | Unduh lampiran panduan dari *private local disk* |
+| `POST` | `/api/stories` | `auth:api`, `role:creator` | Tambah cerita + upload poster (`public`) & lampiran (`local`) |
+| `POST` / `PUT` / `PATCH` | `/api/stories/{story}` | `auth:api`, `role:creator` | Perbarui cerita & ganti file (khusus pemilik) |
+| `DELETE` | `/api/stories/{story}` | `auth:api`, `role:creator` | Hapus cerita & bersihkan file di storage (khusus pemilik) |
+| `GET` | `/api/stories/{story}/attachment` | `auth:api`, `role:creator` | Unduh lampiran panduan dari *private local disk* |
+| `GET` | `/api/collection` | `auth:api` | Lihat koleksi pribadi |
+| `POST` / `DELETE` | `/api/collection/{story}` | `auth:api` | Tambah/hapus media dari koleksi pribadi |
 | `POST` | `/api/profile` | `auth:api` | Perbarui nama, bio, dan upload/ganti foto profil |
 | `DELETE` | `/api/profile/avatar` | `auth:api` | Hapus foto profil dari *public disk* |
 | `GET` | `/api/storage/summary` | `auth:api` | Ringkasan statistik file pada *public* & *private disk* |
@@ -166,18 +187,61 @@ php artisan serve
 
 Buka `http://127.0.0.1:8000` di browser.
 
-### Akun Demo Kurator
+### Konfigurasi Frontend & Menjalankan
 
-Database seeder otomatis membuat 1 akun kurator beserta 3 cerita awal (termasuk poster di *public disk* dan panduan di *private disk*):
+`VITE_API_BASE_URL` pada `.env` menentukan base URL API. Biarkan kosong untuk memakai backend Laravel pada origin yang sama, atau tetapkan misalnya `http://127.0.0.1:8000` bila frontend dan API berjalan pada origin berbeda. Restart Vite setelah mengubah nilai environment.
 
-- **Email**: `kurator@flipplay.id`
-- **Password**: `password123`
+Jalankan backend dan frontend pada terminal terpisah:
+
+```bash
+php artisan serve
+npm run dev
+```
+
+Untuk frontend production, jalankan `npm run build`, lalu layani aplikasi Laravel seperti biasa.
+
+### Akun Demo User & Creator
+
+Jalankan `php artisan migrate --seed`. Seeder membuat akun berikut dan 3 cerita awal:
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| `user` | `user@flipplay.id` | `password123` |
+| `creator` | `kurator@flipplay.id` | `password123` |
+
+Registrasi dari frontend selalu menghasilkan role `user`; role creator hanya diberikan melalui seeder.
+
+### Koleksi Postman
+
+Impor [`docs/postman/FlipPlay.postman_collection.json`](docs/postman/FlipPlay.postman_collection.json) ke Postman, pastikan `baseUrl` menunjuk ke backend, lalu jalankan request berurutan menggunakan Collection Runner. Sebelum request **Creator - create story**, pilih file gambar pada field `poster`; request unggah avatar juga memerlukan file gambar. Koleksi ini menyimpan token dan ID respons secara otomatis, serta memeriksa validasi, RBAC, koleksi media, URL file publik, dan penolakan token setelah logout.
+
+### Referensi Endpoint API
+
+| Method | Endpoint | Auth | Role | Deskripsi |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Public | — | Daftar akun; role selalu `user`, token JWT dikembalikan |
+| `POST` | `/api/auth/login` | Public | — | Login dan memperoleh JWT |
+| `GET` | `/api/auth/me` | Bearer JWT | `user` / `creator` | Profil dan metadata token |
+| `POST` | `/api/auth/refresh` | Bearer JWT | `user` / `creator` | Refresh token aktif |
+| `POST` | `/api/auth/logout` | Bearer JWT | `user` / `creator` | Blacklist token aktif |
+| `GET` | `/api/stories` | Public | — | Daftar dan pencarian konten |
+| `GET` | `/api/stories/{story}` | Public | — | Detail konten, creator, dan pengguna kolektor |
+| `POST` | `/api/stories` | Bearer JWT | `creator` | Buat konten dan unggah poster |
+| `POST`, `PUT`, `PATCH` | `/api/stories/{story}` | Bearer JWT | `creator` | Perbarui konten milik creator |
+| `DELETE` | `/api/stories/{story}` | Bearer JWT | `creator` | Hapus konten milik creator dan file terkait |
+| `GET` | `/api/stories/{story}/attachment` | Bearer JWT | `creator` | Unduh lampiran privat |
+| `GET` | `/api/collection` | Bearer JWT | `user` / `creator` | Tampilkan koleksi pribadi |
+| `POST`, `DELETE` | `/api/collection/{story}` | Bearer JWT | `user` / `creator` | Tambah atau hapus item koleksi |
+| `POST` | `/api/profile` | Bearer JWT | `user` / `creator` | Ubah profil dan unggah avatar |
+| `DELETE` | `/api/profile/avatar` | Bearer JWT | `user` / `creator` | Hapus avatar |
+| `GET` | `/api/storage/summary` | Bearer JWT | `user` / `creator` | Ringkasan file milik akun |
+| `POST` | `/api/contact` | Public | — | Kirim pesan kontak |
 
 ---
 
 ## Pengujian Otomatis (Automated Tests)
 
-Proyek ini dilengkapi 10 *feature & unit tests* (`tests/Feature/JwtAuthTest.php` dan `tests/Feature/FileUploadAndStorageTest.php`) yang memverifikasi registrasi, login, refresh, logout, penolakan 401, upload/replace/delete avatar, penyimpanan poster di *public disk*, penyimpanan & download lampiran di *private disk*, validasi tipe file tidak valid, dan form kontak berlampiran.
+Proyek ini dilengkapi *feature & unit tests* yang memverifikasi registrasi (termasuk penolakan eskalasi role), login, refresh, logout dan token blacklist, penolakan 401/403, akses Creator Studio, URL publik poster, upload/replace/delete avatar, penyimpanan poster di *public disk*, penyimpanan & download lampiran di *private disk*, validasi tipe file, koleksi media, dan form kontak berlampiran.
 
 ```bash
 php artisan test

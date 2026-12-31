@@ -36,7 +36,7 @@
       <div class="hidden items-center gap-8 md:flex">
         <a href="#beranda" class="text-sm font-medium text-white/65 transition-colors hover:text-white">Beranda</a>
         <a href="#jelajahi" class="text-sm font-medium text-white/65 transition-colors hover:text-white">Ruang Kurasi</a>
-        <a href="#studio" class="text-sm font-medium text-white/65 transition-colors hover:text-white">Studio &amp; Storage</a>
+        <a href="/creator-studio" data-creator-nav class="hidden text-sm font-medium text-white/65 transition-colors hover:text-white">Creator Studio</a>
         <a href="#fitur" class="text-sm font-medium text-white/65 transition-colors hover:text-white">Fitur</a>
         <a href="#kontak" class="text-sm font-medium text-white/65 transition-colors hover:text-white">Kontak</a>
       </div>
@@ -67,7 +67,7 @@
               class="grid size-8 place-items-center rounded-full bg-[#c8ff3d] font-mono text-xs font-bold text-[#10110d]">FP</span>
             <span class="text-left leading-tight">
               <span id="nav-user-name" class="block max-w-[120px] truncate text-xs font-bold text-white">Kurator</span>
-              <span class="block font-mono text-[10px] text-[#c8ff3d]">JWT Aktif</span>
+              <span id="nav-user-role" class="block font-mono text-[10px] text-[#c8ff3d]">JWT Aktif</span>
             </span>
           </a>
           <button id="nav-logout-btn" type="button"
@@ -91,13 +91,17 @@
       <div class="flex flex-col">
         <a href="#beranda" class="border-b border-white/10 py-3.5 text-base font-semibold">Beranda</a>
         <a href="#jelajahi" class="border-b border-white/10 py-3.5 text-base font-semibold">Ruang Kurasi</a>
-        <a href="#studio" class="border-b border-white/10 py-3.5 text-base font-semibold">Studio &amp; Storage</a>
+        <a href="/creator-studio" data-creator-nav class="hidden border-b border-white/10 py-3.5 text-base font-semibold">Creator Studio</a>
         <a href="#fitur" class="border-b border-white/10 py-3.5 text-base font-semibold">Fitur</a>
         <a href="#kontak" class="border-b border-white/10 py-3.5 text-base font-semibold">Kontak</a>
         <div class="mt-4 flex gap-3">
           <button type="button" data-open-auth="login" id="mobile-auth-btn"
             class="flex-1 rounded-full bg-[#c8ff3d] px-4 py-3 text-center text-sm font-bold text-[#10110d]">
             Masuk / Daftar JWT
+          </button>
+          <button type="button" id="mobile-logout-btn"
+            class="hidden rounded-full border border-[#ff7455]/40 px-4 py-3 text-sm font-semibold text-[#ff927a]">
+            Keluar
           </button>
         </div>
       </div>
@@ -132,7 +136,7 @@
                 autentikasi JWT, unggah poster &amp; avatar, serta manajemen File Storage publik dan privat.
               </p>
               <div class="mt-7 flex flex-wrap items-center gap-3">
-                <a href="#studio"
+                <a href="/creator-studio" data-creator-nav
                   class="inline-flex items-center gap-2 rounded-full bg-[#c8ff3d] px-6 py-3.5 text-sm font-bold text-[#10110d] transition-transform hover:-translate-y-0.5">
                   Buka Studio Kurasi <span aria-hidden="true">↗</span>
                 </a>
@@ -197,7 +201,7 @@
             </button>
           </div>
 
-          <a href="#studio"
+          <a href="/creator-studio" data-creator-nav
             class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-[#c8ff3d] hover:underline">
             + Unggah Cerita Baru ke Storage
           </a>
@@ -275,13 +279,11 @@
               Protected API · Middleware auth:api (JWT)
             </span>
             <h3 class="mt-5 text-3xl font-bold tracking-[-0.04em] sm:text-4xl">
-              Masuk dengan JWT untuk mengunggah poster &amp; mengelola file.
+              Creator Studio tersedia khusus untuk role creator.
             </h3>
             <p class="mt-4 max-w-xl text-sm leading-7 text-white/60 sm:text-base">
-              Endpoint unggah poster (<code class="font-mono text-xs text-white/80">POST /api/stories</code>), ubah avatar
-              (<code class="font-mono text-xs text-white/80">POST /api/profile</code>), dan unduh lampiran privat
-              (<code class="font-mono text-xs text-white/80">GET /api/stories/{id}/attachment</code>) diamankan menggunakan
-              JSON Web Token (Bearer).
+              Akun user dapat menjelajahi katalog dan membuat koleksi pribadi. Daftar untuk role user atau login sebagai creator
+              untuk mengelola konten dan file menggunakan JWT.
             </p>
             <div class="mt-7 flex flex-wrap gap-3">
               <button type="button" data-open-auth="login"
@@ -300,16 +302,24 @@
           </div>
 
           <div class="rounded-[1.5rem] border border-white/10 bg-white/[0.03] p-6 font-mono text-xs leading-6 text-white/70">
-            <p class="text-[11px] uppercase tracking-widest text-[#c8ff3d]">Akun Demo Kurator</p>
+            <p class="text-[11px] uppercase tracking-widest text-[#c8ff3d]">Akun Demo</p>
             <div class="mt-3 space-y-1.5 border-y border-white/10 py-3">
-              <p><span class="text-white/40">Email:</span> kurator@flipplay.id</p>
+              <p><span class="text-white/40">Creator:</span> kurator@flipplay.id</p>
+              <p><span class="text-white/40">User:</span> user@flipplay.id</p>
               <p><span class="text-white/40">Sandi:</span> password123</p>
-              <p><span class="text-white/40">Guard:</span> api (driver: jwt · HS256)</p>
+              <p><span class="text-white/40">Auth:</span> JWT Bearer · HS256</p>
             </div>
             <p class="mt-3 text-[11px] text-white/45">
               Anda juga dapat mendaftar akun baru sendiri melalui modal Daftar JWT.
             </p>
           </div>
+        </div>
+
+        <div id="studio-user-panel"
+          class="mt-12 hidden rounded-[2rem] border border-white/10 bg-[#10110d] p-7 sm:p-10" role="status">
+          <p class="font-mono text-xs uppercase tracking-widest text-[#c8ff3d]">Role: User</p>
+          <h3 class="mt-3 text-2xl font-bold">Creator Studio hanya untuk akun creator.</h3>
+          <p class="mt-2 text-sm text-white/60">Akun user dapat menjelajahi katalog dan mengelola koleksi pribadi. Hubungi administrator untuk akses creator.</p>
         </div>
 
         <!-- Authenticated Workspace -->
@@ -419,6 +429,8 @@
                   </p>
                 </div>
               </div>
+
+              <div id="story-form-errors" class="mt-4 hidden rounded-xl border border-[#ff7455]/40 bg-[#ff7455]/10 px-4 py-3 text-xs leading-5 text-[#ffb4a2]" role="alert"></div>
 
               <div class="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
                 <p id="story-form-feedback" class="text-xs text-white/55">File disimpan otomatis menggunakan Laravel Storage Facade.</p>
@@ -680,7 +692,7 @@
         </div>
         <nav class="flex flex-wrap gap-x-8 gap-y-4 text-sm font-medium text-white/60" aria-label="Navigasi footer">
           <a href="#jelajahi" class="hover:text-white">Ruang Kurasi</a>
-          <a href="#studio" class="hover:text-white">Studio &amp; Storage</a>
+          <a href="/creator-studio" data-creator-nav class="hidden hover:text-white">Creator Studio</a>
           <a href="#fitur" class="hover:text-white">Fitur</a>
           <a href="#kontak" class="hover:text-white">Kontak</a>
         </nav>

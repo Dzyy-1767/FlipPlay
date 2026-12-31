@@ -3,13 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreStoryRequest;
+use App\Http\Requests\UpdateStoryRequest;
+use App\Http\Resources\StoryResource;
 use App\Models\Story;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StoryController extends Controller
@@ -37,8 +39,7 @@ class StoryController extends Controller
 
         $stories = $query->latest()->get();
 
-        return response()->json([
-            'data' => $stories,
+        return StoryResource::collection($stories)->additional([
             'meta' => [
                 'total' => $stories->count(),
                 'storage_disks' => [
@@ -46,39 +47,23 @@ class StoryController extends Controller
                     'attachments' => 'local (private)',
                 ],
             ],
-        ]);
+        ])->response();
     }
 
     public function show(Story $story): JsonResponse
     {
-        return response()->json([
-            'data' => $story->load(['user:id,name,avatar_path']),
-        ]);
+        return StoryResource::make($story->load([
+            'user:id,name,avatar_path',
+            'collectors:id,name,avatar_path',
+        ]))->response();
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreStoryRequest $request): JsonResponse
     {
         /** @var User $user */
         $user = auth('api')->user();
 
-        $validated = $request->validate([
-            'title' => ['required', 'string', 'min:2', 'max:140'],
-            'type' => ['required', Rule::in(['Anime', 'Drama', 'Manga', 'Light Novel'])],
-            'aura' => ['required', Rule::in(['high-energy', 'melancholy', 'binge-mode'])],
-            'genres' => ['nullable'],
-            'episodes' => ['required', 'integer', 'min:1', 'max:2000'],
-            'score' => ['required', 'numeric', 'min:1', 'max:10'],
-            'synopsis' => ['required', 'string', 'min:10', 'max:1500'],
-            'external_url' => ['nullable', 'url', 'max:300'],
-            'poster' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-            'attachment' => ['nullable', 'file', 'mimes:pdf,txt,md', 'max:4096'],
-        ], [
-            'poster.required' => 'Poster sampul wajib diunggah.',
-            'poster.image' => 'Poster harus berupa gambar (JPG, PNG, WEBP).',
-            'poster.max' => 'Ukuran poster maksimal 2 MB.',
-            'attachment.mimes' => 'Lampiran panduan harus berformat PDF, TXT, atau MD.',
-            'attachment.max' => 'Ukuran lampiran maksimal 4 MB.',
-        ]);
+        $validated = $request->validated();
 
         // Simpan poster ke Public Disk (storage/app/public/posters)
         $posterFile = $request->file('poster');
@@ -128,13 +113,13 @@ class StoryController extends Controller
             'attachment_size' => $attachmentSize,
         ]);
 
-        return response()->json([
-            'message' => 'Cerita dan file berhasil diunggah ke FlipPlay Storage.',
-            'data' => $story->load(['user:id,name,avatar_path']),
-        ], 201);
+        return StoryResource::make($story->load('user:id,name,avatar_path'))
+            ->additional(['message' => 'Cerita dan file berhasil diunggah ke FlipPlay Storage.'])
+            ->response()
+            ->setStatusCode(201);
     }
 
-    public function update(Request $request, Story $story): JsonResponse
+    public function update(UpdateStoryRequest $request, Story $story): JsonResponse
     {
         if ($story->user_id !== auth('api')->id()) {
             return response()->json([
@@ -142,18 +127,7 @@ class StoryController extends Controller
             ], 403);
         }
 
-        $validated = $request->validate([
-            'title' => ['sometimes', 'required', 'string', 'min:2', 'max:140'],
-            'type' => ['sometimes', 'required', Rule::in(['Anime', 'Drama', 'Manga', 'Light Novel'])],
-            'aura' => ['sometimes', 'required', Rule::in(['high-energy', 'melancholy', 'binge-mode'])],
-            'genres' => ['nullable'],
-            'episodes' => ['sometimes', 'required', 'integer', 'min:1', 'max:2000'],
-            'score' => ['sometimes', 'required', 'numeric', 'min:1', 'max:10'],
-            'synopsis' => ['sometimes', 'required', 'string', 'min:10', 'max:1500'],
-            'external_url' => ['nullable', 'url', 'max:300'],
-            'poster' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-            'attachment' => ['nullable', 'file', 'mimes:pdf,txt,md', 'max:4096'],
-        ]);
+        $validated = $request->validated();
 
         $story->fill(collect($validated)->except(['poster', 'attachment', 'genres'])->all());
 
@@ -197,10 +171,9 @@ class StoryController extends Controller
 
         $story->save();
 
-        return response()->json([
-            'message' => 'Cerita berhasil diperbarui.',
-            'data' => $story->fresh()->load(['user:id,name,avatar_path']),
-        ]);
+        return StoryResource::make($story->fresh()->load('user:id,name,avatar_path'))
+            ->additional(['message' => 'Cerita berhasil diperbarui.'])
+            ->response();
     }
 
     public function destroy(Story $story): JsonResponse

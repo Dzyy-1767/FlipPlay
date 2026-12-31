@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CollectionController;
 use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\StoryController;
@@ -29,11 +30,18 @@ Route::middleware('auth:api')->group(function (): void {
     Route::post('profile', [ProfileController::class, 'update']);
     Route::delete('profile/avatar', [ProfileController::class, 'deleteAvatar']);
 
-    Route::post('stories', [StoryController::class, 'store']);
-    Route::post('stories/{story}', [StoryController::class, 'update']);
-    Route::put('stories/{story}', [StoryController::class, 'update']);
-    Route::delete('stories/{story}', [StoryController::class, 'destroy']);
-    Route::get('stories/{story}/attachment', [StoryController::class, 'downloadAttachment']);
+    Route::get('collection', [CollectionController::class, 'index']);
+    Route::post('collection/{story}', [CollectionController::class, 'store']);
+    Route::delete('collection/{story}', [CollectionController::class, 'destroy']);
 
     Route::get('storage/summary', [StorageSummaryController::class, 'index']);
+
+    Route::middleware('role:creator')->group(function (): void {
+        Route::post('stories', [StoryController::class, 'store']);
+        Route::post('stories/{story}', [StoryController::class, 'update']);
+        Route::put('stories/{story}', [StoryController::class, 'update']);
+        Route::patch('stories/{story}', [StoryController::class, 'update']);
+        Route::delete('stories/{story}', [StoryController::class, 'destroy']);
+        Route::get('stories/{story}/attachment', [StoryController::class, 'downloadAttachment']);
+    });
 });

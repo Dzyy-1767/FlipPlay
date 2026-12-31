@@ -1,0 +1,317 @@
+{
+  "info": {
+    "_postman_id": "3fc8fdea-99fd-4f16-98f9-f0edcebb3f4f",
+    "name": "FlipPlay API",
+    "description": "JWT, RBAC, Creator Studio, collection, profile, public files, and validation scenarios. Set baseUrl and select a poster file for the Create Story request before running the collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000" },
+    { "key": "testUserEmail", "value": "" },
+    { "key": "userToken", "value": "" },
+    { "key": "creatorToken", "value": "" },
+    { "key": "storyId", "value": "" },
+    { "key": "storyTitle", "value": "Postman FlipPlay Story" },
+    { "key": "posterUrl", "value": "" },
+    { "key": "attachmentStoryId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth & RBAC",
+      "item": [
+        {
+          "name": "Protected - no token (401)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unauthenticated request is rejected', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Register user (role must default to user)",
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('testUserEmail', `postman-${Date.now()}@flipplay.test`);"] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('User registered', () => pm.response.to.have.status(201));", "const body = pm.response.json();", "pm.test('Register cannot assign creator role', () => pm.expect(body.user.role).to.eql('user'));", "pm.collectionVariables.set('userToken', body.access_token);"] } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Postman User\",\"email\":\"{{testUserEmail}}\",\"password\":\"password123\",\"password_confirmation\":\"password123\",\"role\":\"creator\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Login as registered user",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('User login succeeds', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('userToken', pm.response.json().access_token);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"{{testUserEmail}}\",\"password\":\"password123\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Me - user role",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('User identity is returned', () => pm.response.to.have.status(200));", "pm.test('Role is user', () => pm.expect(pm.response.json().user.role).to.eql('user'));"] } }]
+        },
+        {
+          "name": "Login as seeded creator",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Creator login succeeds', () => pm.response.to.have.status(200));", "pm.test('Seeded account has creator role', () => pm.expect(pm.response.json().user.role).to.eql('creator'));", "pm.collectionVariables.set('creatorToken', pm.response.json().access_token);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"kurator@flipplay.id\",\"password\":\"password123\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "User cannot create story (403)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/stories"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Regular user is forbidden from Creator Studio', () => pm.response.to.have.status(403));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "Catalog & Creator Studio",
+      "item": [
+        {
+          "name": "List public stories",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/stories" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Public catalog responds', () => pm.response.to.have.status(200));", "const stories = pm.response.json().data || [];", "const withAttachment = stories.find((story) => story.has_attachment);", "if (withAttachment) pm.collectionVariables.set('attachmentStoryId', withAttachment.id);"] } }]
+        },
+        {
+          "name": "Show public story",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/stories/{{attachmentStoryId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Story detail responds', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Creator - invalid story (422)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"title\":\"\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/stories"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid story returns field validation errors', () => pm.response.to.have.status(422));", "pm.test('Title is required', () => pm.expect(pm.response.json().errors).to.have.property('title'));"] } }]
+        },
+        {
+          "name": "Creator - create story (multipart poster)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "{{storyTitle}}", "type": "text" },
+                { "key": "type", "value": "Anime", "type": "text" },
+                { "key": "aura", "value": "high-energy", "type": "text" },
+                { "key": "episodes", "value": "12", "type": "text" },
+                { "key": "score", "value": "8.5", "type": "text" },
+                { "key": "synopsis", "value": "Konten uji yang dibuat melalui koleksi Postman FlipPlay.", "type": "text" },
+                { "key": "genres", "value": "Action, Adventure", "type": "text" },
+                { "key": "poster", "type": "file", "src": [] }
+              ]
+            },
+            "url": "{{baseUrl}}/api/stories"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Story is created', () => pm.response.to.have.status(201));", "const body = pm.response.json().data;", "pm.collectionVariables.set('storyId', body.id);", "pm.collectionVariables.set('posterUrl', body.poster_url);"] } }]
+        },
+        {
+          "name": "Open uploaded public poster",
+          "request": { "method": "GET", "url": "{{baseUrl}}{{posterUrl}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Public poster URL is accessible', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Creator - update story",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"title\":\"Postman FlipPlay Story Updated\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/stories/{{storyId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Creator updates own story', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Creator - download seeded private attachment",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "*/*" }],
+            "url": "{{baseUrl}}/api/stories/{{attachmentStoryId}}/attachment"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Creator can download private attachment', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Show created public story",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{baseUrl}}/api/stories/{{storyId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Created story is in the public catalog', () => pm.response.to.have.status(200));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "Collection, Profile & Other API",
+      "item": [
+        {
+          "name": "Add story to user collection",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/collection/{{storyId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Story is added to collection', () => pm.response.to.have.status(201));"] } }]
+        },
+        {
+          "name": "Duplicate collection item (409)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/collection/{{storyId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Duplicate collection add is rejected', () => pm.response.to.have.status(409));"] } }]
+        },
+        {
+          "name": "Get user collection",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/collection"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('User collection is returned', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Remove story from user collection",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/collection/{{storyId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Story is removed from collection', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Creator - delete story",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/stories/{{storyId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Creator deletes own story', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Creator storage summary",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/storage/summary"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Storage summary is returned', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Update profile with public avatar (multipart)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": { "mode": "formdata", "formdata": [
+              { "key": "name", "value": "Postman Creator", "type": "text" },
+              { "key": "bio", "value": "Profil diuji melalui Postman.", "type": "text" },
+              { "key": "avatar", "type": "file", "src": [] }
+            ] },
+            "url": "{{baseUrl}}/api/profile"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Profile avatar upload succeeds', () => pm.response.to.have.status(200));", "pm.test('Avatar URL is returned', () => pm.expect(pm.response.json().user.avatar_url).to.be.a('string'));"] } }]
+        },
+        {
+          "name": "Delete profile avatar",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profile/avatar"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Profile avatar is deleted', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Contact form",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Postman Tester\",\"email\":\"postman@example.test\",\"topic\":\"general\",\"message\":\"Pengujian endpoint kontak FlipPlay melalui Postman.\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/contact"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Contact request is accepted', () => pm.response.to.have.status(201));"] } }]
+        },
+        {
+          "name": "Refresh creator token",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/refresh"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Refresh token succeeds', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('creatorToken', pm.response.json().access_token);"] } }]
+        },
+        {
+          "name": "Logout creator then token is rejected",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/logout"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Creator logout succeeds', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Reject logged-out creator token (401)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{creatorToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Blacklisted creator token is rejected', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Logout user then token is rejected",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/logout"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('User logout succeeds', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Reject logged-out user token (401)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{userToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Blacklisted user token is rejected', () => pm.response.to.have.status(401));"] } }]
+        }
+      ]
+    }
+  ]
+}
